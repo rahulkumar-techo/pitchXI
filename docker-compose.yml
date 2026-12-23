@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: fantasy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: fantasy_app
+      POSTGRES_USER: fantasy_user
+      POSTGRES_PASSWORD: change_me_locally
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fantasy_user -d fantasy_app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres_data:

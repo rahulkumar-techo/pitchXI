@@ -1,0 +1,344 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+  LINKED
+}
+
+enum MatchStatus {
+  UPCOMING
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum PlayerRole {
+  WK
+  BAT
+  AR
+  BOWL
+}
+
+enum ContestCategory {
+  FREE
+  MEGA
+  H2H
+}
+
+enum ContestStatus {
+  OPEN
+  LOCKED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  CREATED
+  PAID
+  FAILED
+  REFUNDED
+}
+
+enum PaymentPurpose {
+  WALLET_TOPUP
+  CONTEST_ENTRY
+}
+
+enum WalletLedgerType {
+  CREDIT_TOPUP
+  DEBIT_CONTEST_ENTRY
+  CREDIT_REFUND
+  CREDIT_REWARD
+}
+
+enum GroupMemberRole {
+  OWNER
+  MEMBER
+}
+
+model User {
+  id            String       @id @default(uuid())
+  name          String
+  email         String       @unique
+  passwordHash  String?
+  googleSub     String?      @unique
+  avatarUrl     String?
+  authProvider  AuthProvider @default(LOCAL)
+  role          UserRole     @default(USER)
+  virtualPoints Int          @default(1250)
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  refreshTokens  RefreshToken[]
+  fantasyTeams   FantasyTeam[]
+  entries        ContestParticipant[]
+  auditLogs      AdminAuditLog[]
+  payments       PaymentTransaction[]
+  walletLedger   WalletLedger[]
+  ownedGroups    FantasyGroup[]       @relation("GroupOwner")
+  groupMembers   FantasyGroupMember[]
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Match {
+  id               String      @id @default(uuid())
+  title            String
+  teamAName        String
+  teamBName        String
+  teamACode        String
+  teamBCode        String
+  teamACountryCode String?
+  teamBCountryCode String?
+  venue            String
+  startsAt         DateTime
+  status           MatchStatus @default(UPCOMING)
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  players      Player[]
+  fantasyTeams FantasyTeam[]
+  contests     Contest[]
+  performances PlayerPerformance[]
+
+  @@index([status, startsAt])
+}
+
+model Player {
+  id           String     @id @default(uuid())
+  matchId      String
+  realTeamCode String
+  countryCode  String?
+  name         String
+  role         PlayerRole
+  credits      Decimal    @db.Decimal(4, 1)
+  isAvailable  Boolean    @default(true)
+  imageUrl     String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  match        Match               @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  teamLinks    FantasyTeamPlayer[]
+  performances PlayerPerformance[]
+  ledgerRows   PointLedger[]
+
+  @@index([matchId, role, isAvailable])
+}
+
+model FantasyTeam {
+  id                  String   @id @default(uuid())
+  userId              String
+  matchId             String
+  name                String
+  captainPlayerId     String
+  viceCaptainPlayerId String
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  user       User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  match      Match                @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  players    FantasyTeamPlayer[]
+  entries    ContestParticipant[]
+  ledgerRows PointLedger[]
+
+  @@index([userId, matchId])
+}
+
+model FantasyTeamPlayer {
+  id            String @id @default(uuid())
+  fantasyTeamId String
+  playerId      String
+
+  fantasyTeam FantasyTeam @relation(fields: [fantasyTeamId], references: [id], onDelete: Cascade)
+  player      Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([fantasyTeamId, playerId])
+}
+
+model ScoringRuleSet {
+  id        String   @id @default(uuid())
+  version   String   @unique
+  rulesJson Json
+  isActive  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model FantasyGroup {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  inviteCode  String   @unique
+  ownerUserId String
+  maxMembers  Int      @default(50)
+  isPrivate   Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner    User                 @relation("GroupOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  members  FantasyGroupMember[]
+  contests Contest[]
+}
+
+model FantasyGroupMember {
+  id       String          @id @default(uuid())
+  groupId  String
+  userId   String
+  role     GroupMemberRole @default(MEMBER)
+  joinedAt DateTime        @default(now())
+
+  group FantasyGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, userId])
+  @@index([userId])
+}
+
+model Contest {
+  id                 String          @id @default(uuid())
+  matchId            String
+  groupId            String?
+  name               String
+  category           ContestCategory @default(MEGA)
+  entryPoints        Int             @default(0)
+  maxParticipants    Int
+  prizeLabel         String          @default("Virtual Trophy")
+  status             ContestStatus   @default(OPEN)
+  scoringRuleVersion String          @default("v1.0")
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  match   Match                @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  group   FantasyGroup?        @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  entries ContestParticipant[]
+
+  @@index([matchId, status])
+  @@index([groupId])
+}
+
+model ContestParticipant {
+  id            String   @id @default(uuid())
+  contestId     String
+  userId        String
+  fantasyTeamId String
+  points        Decimal  @default(0) @db.Decimal(8, 1)
+  rank          Int?
+  joinedAt      DateTime @default(now())
+
+  contest     Contest     @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  fantasyTeam FantasyTeam @relation(fields: [fantasyTeamId], references: [id], onDelete: Cascade)
+
+  @@unique([contestId, userId, fantasyTeamId])
+  @@index([contestId, points(sort: Desc)])
+}
+
+model PaymentTransaction {
+  id                String         @id @default(uuid())
+  userId            String
+  razorpayOrderId   String         @unique
+  razorpayPaymentId String?        @unique
+  razorpaySignature String?
+  amountPaise       Int
+  currency          String         @default("INR")
+  purpose           PaymentPurpose @default(WALLET_TOPUP)
+  creditsAwarded    Int
+  status            PaymentStatus  @default(CREATED)
+  metadata          Json?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model WalletLedger {
+  id           String           @id @default(uuid())
+  userId       String
+  deltaAmount  Int
+  balanceAfter Int
+  type         WalletLedgerType
+  referenceId  String?
+  description  String
+  createdAt    DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model PlayerPerformance {
+  id            String   @id @default(uuid())
+  matchId       String
+  playerId      String
+  runs          Int      @default(0)
+  balls         Int      @default(0)
+  fours         Int      @default(0)
+  sixes         Int      @default(0)
+  wickets       Int      @default(0)
+  catches       Int      @default(0)
+  stumpings     Int      @default(0)
+  runOuts       Int      @default(0)
+  sourceEventId String?  @unique
+  updatedAt     DateTime @updatedAt
+
+  match  Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  player Player @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, playerId])
+}
+
+model PointLedger {
+  id                 String   @id @default(uuid())
+  fantasyTeamId      String
+  playerId           String
+  sourceEventId      String
+  basePoints         Decimal  @db.Decimal(8, 1)
+  multiplier         Decimal  @db.Decimal(4, 2)
+  totalPoints        Decimal  @db.Decimal(8, 1)
+  scoringRuleVersion String
+  createdAt          DateTime @default(now())
+
+  fantasyTeam FantasyTeam @relation(fields: [fantasyTeamId], references: [id], onDelete: Cascade)
+  player      Player      @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([fantasyTeamId, playerId, sourceEventId, scoringRuleVersion])
+  @@index([fantasyTeamId])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(uuid())
+  adminUserId String
+  action      String
+  target      String
+  details     Json?
+  createdAt   DateTime @default(now())
+
+  adminUser User @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt(sort: Desc)])
+}
