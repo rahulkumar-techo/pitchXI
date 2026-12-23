@@ -5,14 +5,17 @@
   "description": "PitchXI Fantasy Cricket modular monolith backend",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
-    "start": "node dist/server.js",
+    "build": "prisma generate && tsc",
+    "start": "node dist/src/server.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "seed": "tsx prisma/seed.ts",
     "test": "vitest run --exclude tests/integration/**",
     "test:integration": "vitest run tests/integration",
     "lint": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20 <23"
   },
   "dependencies": {
     "@prisma/client": "^6.6.0",

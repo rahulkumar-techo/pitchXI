@@ -41,6 +41,8 @@ const openApiSpec = {
 
 export function createApp() {
   const app = express();
+  // Trust the first reverse-proxy hop (Render/Nginx) so express-rate-limit reads client IP safely
+  app.set('trust proxy', 1);
 
   app.use(helmet());
   app.use(
