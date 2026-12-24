@@ -47,6 +47,20 @@ export async function googleLogin(req: Request, res: Response, next: NextFunctio
   }
 }
 
-export function getProviders(_req: Request, res: Response): void {
-  sendSuccess(res, authService.getAuthProvidersConfig());
+export async function getProviders(_req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const config = await authService.getAuthProvidersConfig();
+    sendSuccess(res, config);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function setupAdmin(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const result = await authService.setupInitialAdmin(req.body);
+    sendSuccess(res, result, null, 201);
+  } catch (err) {
+    next(err);
+  }
 }

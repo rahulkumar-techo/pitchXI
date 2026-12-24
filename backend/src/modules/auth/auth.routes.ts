@@ -19,6 +19,7 @@ const authLimiter = rateLimit({
 export const authRouter = Router();
 
 authRouter.get('/providers', authController.getProviders);
+authRouter.post('/setup-admin', authLimiter, validateRequest({ body: registerSchema }), authController.setupAdmin);
 authRouter.post('/register', authLimiter, validateRequest({ body: registerSchema }), authController.register);
 authRouter.post('/login', authLimiter, validateRequest({ body: loginSchema }), authController.login);
 authRouter.post('/google', authLimiter, validateRequest({ body: googleLoginSchema }), authController.googleLogin);

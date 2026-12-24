@@ -1,10 +1,11 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt, { SignOptions } from 'jsonwebtoken';
-import { AuthProvider, User } from '@prisma/client';
+import { AuthProvider, User, UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { env } from '../../config/env.js';
 import { AppError } from '../../common/errors/app-error.js';
+import { ensureDefaultScoringRules } from '../admin/seed.service.js';
 import { verifyGoogleToken } from './google-oauth.service.js';
 
 function hashToken(token: string): string {
@@ -144,12 +145,59 @@ export async function authenticateWithGoogle(input: { idToken?: string; accessTo
   return { user: sanitizeUser(user), ...tokens };
 }
 
-export function getAuthProvidersConfig() {
+export async function getAuthProvidersConfig() {
+  const adminCount = await prisma.user.count({
+    where: { role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] } },
+  });
   return {
     emailPasswordEnabled: true,
     googleEnabled: env.googleClientIds.length > 0,
     googleServerClientId: env.GOOGLE_WEB_CLIENT_ID || null,
+    hasAdmin: adminCount > 0,
   };
+}
+
+export async function setupInitialAdmin(input: { name: string; email: string; password: string }) {
+  const passwordHash = await bcrypt.hash(input.password, 10);
+
+  const user = await prisma.$transaction(async (tx) => {
+    // Only allow bootstrapping the first administrator when the database has zero admins.
+    const adminCount = await tx.user.count({
+      where: { role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] } },
+    });
+    if (adminCount > 0) {
+      throw new AppError(409, 'ADMIN_ALREADY_EXISTS', 'An administrator account already exists. Please sign in.');
+    }
+
+    const existingEmail = await tx.user.findUnique({ where: { email: input.email } });
+    if (existingEmail) {
+      throw new AppError(409, 'EMAIL_EXISTS', 'An account with this email already exists.');
+    }
+
+    const created = await tx.user.create({
+      data: {
+        name: input.name,
+        email: input.email,
+        passwordHash,
+        authProvider: AuthProvider.LOCAL,
+        role: UserRole.ADMIN,
+        virtualPoints: 5000,
+      },
+    });
+
+    await ensureDefaultScoringRules(tx);
+    await tx.adminAuditLog.create({
+      data: {
+        adminUserId: created.id,
+        action: 'SETUP_ADMIN',
+        target: created.email,
+      },
+    });
+    return created;
+  });
+
+  const tokens = await issueTokensForUser(user);
+  return { user: sanitizeUser(user), ...tokens };
 }
 
 export async function rotateRefreshToken(refreshToken: string) {

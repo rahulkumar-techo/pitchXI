@@ -24,6 +24,13 @@ describe('PitchXI End-to-End API Integration (PostgreSQL)', () => {
     expect(providersRes.status).toBe(200);
     expect(providersRes.body.data.emailPasswordEnabled).toBe(true);
     expect(providersRes.body.data.googleEnabled).toBe(true);
+    expect(providersRes.body.data.hasAdmin).toBe(true);
+
+    // Bootstrapping another admin once one exists must be rejected
+    const duplicateSetup = await request(app)
+      .post('/api/v1/auth/setup-admin')
+      .send({ name: 'Rogue Admin', email: 'rogue@pitchxi.app', password: 'StrongPassword#1' });
+    expect(duplicateSetup.status).toBe(409);
 
     const badGoogle = await request(app)
       .post('/api/v1/auth/google')
@@ -41,6 +48,18 @@ describe('PitchXI End-to-End API Integration (PostgreSQL)', () => {
       .send({ email: 'admin@pitchxi.app', password: 'Admin#PitchXI2026' });
     expect(adminLogin.status).toBe(200);
     const adminToken = adminLogin.body.data.accessToken as string;
+
+    // Seed endpoint requires ADMIN role and runs idempotently
+    const forbiddenSeed = await request(app)
+      .post('/api/v1/admin/seed')
+      .set('Authorization', `Bearer ${demoToken}`);
+    expect(forbiddenSeed.status).toBe(403);
+
+    const adminSeed = await request(app)
+      .post('/api/v1/admin/seed')
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminSeed.status).toBe(200);
+    expect(typeof adminSeed.body.data.alreadyExists).toBe('boolean');
 
     const matchesRes = await request(app).get('/api/v1/matches?status=UPCOMING');
     expect(matchesRes.status).toBe(200);

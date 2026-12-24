@@ -10,11 +10,13 @@ import {
   AdminMatch,
   AdminPaymentRow,
   AdminPlayer,
+  AuthProvidersResponse,
   ContestParticipantRow,
   ImageKitAuthPayload,
   OverviewResponse,
   PlayerPerformanceRow,
   ScoringRuleSetRow,
+  SeedDemoResponse,
 } from './types';
 
 type Tab = 'overview' | 'matches' | 'players' | 'contests' | 'scoring' | 'groups' | 'payments';
@@ -23,9 +25,13 @@ export default function App() {
   const [authed, setAuthed] = useState(api.hasToken());
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [tab, setTab] = useState<Tab>('overview');
+  const [setupMode, setSetupMode] = useState(false);
+  const [hasAdmin, setHasAdmin] = useState<boolean | null>(null);
+  const [setupName, setSetupName] = useState('PitchXI Admin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [signingIn, setSigningIn] = useState(false);
+  const [seeding, setSeeding] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -88,7 +94,24 @@ export default function App() {
   }, [loadMatchContext, selectedMatchId]);
 
   useEffect(() => {
-    if (authed) void refreshAll();
+    if (authed) {
+      void refreshAll();
+      return;
+    }
+    let active = true;
+    api
+      .request<AuthProvidersResponse>('/auth/providers')
+      .then((res) => {
+        if (!active) return;
+        setHasAdmin(res.hasAdmin);
+        setSetupMode(!res.hasAdmin);
+      })
+      .catch(() => {
+        if (active) setHasAdmin(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [authed, refreshAll]);
 
   async function handleLogin(e: React.FormEvent) {
@@ -96,20 +119,40 @@ export default function App() {
     setSigningIn(true);
     setError('');
     try {
-      const res = await api.request<{ accessToken: string; user: { role: string } }>('/auth/login', {
+      const endpoint = setupMode ? '/auth/setup-admin' : '/auth/login';
+      const payload = setupMode
+        ? { name: setupName.trim(), email: email.trim(), password }
+        : { email: email.trim(), password };
+      const res = await api.request<{ accessToken: string; user: { role: string } }>(endpoint, {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify(payload),
       });
       if (res.user.role !== 'ADMIN' && res.user.role !== 'SUPER_ADMIN') {
         throw new Error('Administrator privileges are required.');
       }
       api.setToken(res.accessToken);
       setAuthed(true);
+      setHasAdmin(true);
+      setSetupMode(false);
       setPassword('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed.');
     } finally {
       setSigningIn(false);
+    }
+  }
+
+  async function handleSeedDemoData() {
+    setSeeding(true);
+    setError('');
+    try {
+      const res = await api.request<SeedDemoResponse>('/admin/seed', { method: 'POST' });
+      setNotice(res.message);
+      await refreshAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to seed demo data.');
+    } finally {
+      setSeeding(false);
     }
   }
 
@@ -149,12 +192,27 @@ export default function App() {
             <img src="/pitchxi_icon.svg" alt="PitchXI Logo" className="brand-icon" />
             <div>
               <h1 style={{ margin: 0, fontSize: 20 }}>PitchXI Operations</h1>
-              <div style={{ fontSize: 12, color: 'var(--muted)' }}>Administrator Sign In</div>
+              <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                {setupMode ? 'Initial Administrator Setup (Empty Database)' : 'Administrator Sign In'}
+              </div>
             </div>
           </div>
 
           {error && <div className="toast pill-danger">{error}</div>}
 
+          {setupMode && (
+            <label className="field">
+              <span className="field-label">Admin Full Name</span>
+              <input
+                className="input"
+                value={setupName}
+                onChange={(e) => setSetupName(e.target.value)}
+                placeholder="PitchXI Admin"
+                minLength={2}
+                required
+              />
+            </label>
+          )}
           <label className="field">
             <span className="field-label">Admin Email</span>
             <input
@@ -162,7 +220,7 @@ export default function App() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@domain.com"
+              placeholder="admin@pitchxi.app"
               autoComplete="email"
               required
             />
@@ -174,14 +232,26 @@ export default function App() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter administrator password"
-              autoComplete="current-password"
+              placeholder={setupMode ? 'Choose strong password (min 8 chars)' : 'Enter administrator password'}
+              minLength={setupMode ? 8 : 1}
+              autoComplete={setupMode ? 'new-password' : 'current-password'}
               required
             />
           </label>
           <button className="btn btn-primary" style={{ height: 44 }} type="submit" disabled={signingIn}>
-            {signingIn ? 'Signing in...' : 'Sign In'}
+            {signingIn
+              ? (setupMode ? 'Creating Admin...' : 'Signing in...')
+              : (setupMode ? 'Create First Administrator' : 'Sign In')}
           </button>
+          {hasAdmin === false && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => { setSetupMode(!setupMode); setError(''); }}
+            >
+              {setupMode ? 'Already have an admin account? Sign In' : 'Need initial setup? Create First Admin'}
+            </button>
+          )}
         </form>
       </div>
     );
@@ -276,6 +346,23 @@ export default function App() {
                   <div className="kpi-label">Fantasy Groups</div>
                   <div className="kpi-value tabular">{groups.length}</div>
                 </div>
+              </div>
+
+              <div className="panel" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 15 }}>Database Seed & Demo Fixtures</div>
+                  <div style={{ fontSize: 13, color: 'var(--muted)', marginTop: 2 }}>
+                    Populate initial v1.0 scoring rules, 3 fixtures (IND vs AUS, MI vs CSK, ENG vs SA), 16 squad players, and 2 contests. Safe to click multiple times — skips existing fixtures.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={seeding}
+                  onClick={() => void handleSeedDemoData()}
+                >
+                  {seeding ? 'Seeding Database...' : (matches.length === 0 ? 'Seed Demo Data' : 'Re-run Safe Seed')}
+                </button>
               </div>
 
               <div className="panel table-wrap">

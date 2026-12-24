@@ -8,6 +8,7 @@ import { requireAuth, requireRole } from '../../common/middleware/auth.middlewar
 import { validateRequest } from '../../common/middleware/validate.middleware.js';
 import { getImageKitUploadAuth } from '../media/imagekit.service.js';
 import { recalculateMatchScores } from '../scoring/scoring.service.js';
+import { seedDemoData } from './seed.service.js';
 
 const createMatchSchema = z.object({
   title: z.string().trim().min(3).max(120),
@@ -102,6 +103,18 @@ adminRouter.get('/overview', async (_req: Request, res: Response, next: NextFunc
     ]);
 
     sendSuccess(res, { totalUsers, matchesByStatus, activeContests, recentLogs });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post('/seed', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const result = await seedDemoData({
+      adminUserId: req.user!.userId,
+      demoPassword: process.env.SEED_DEMO_PASSWORD,
+    });
+    sendSuccess(res, result);
   } catch (err) {
     next(err);
   }

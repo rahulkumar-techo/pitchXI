@@ -130,3 +130,18 @@ export interface OverviewResponse {
     adminUser?: { name: string; email: string };
   }[];
 }
+
+export interface SeedDemoResponse {
+  seeded: boolean;
+  alreadyExists: boolean;
+  matchesCreated: number;
+  playersCreated: number;
+  contestsCreated: number;
+  message: string;
+}
+
+export interface AuthProvidersResponse {
+  emailPasswordEnabled: boolean;
+  googleEnabled: boolean;
+  hasAdmin: boolean;
+}
