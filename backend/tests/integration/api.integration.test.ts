@@ -45,7 +45,10 @@ describe('PitchXI End-to-End API Integration (PostgreSQL)', () => {
 
     const adminLogin = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email: 'admin@pitchxi.app', password: 'Admin#PitchXI2026' });
+      .send({
+        email: process.env.SEED_ADMIN_EMAIL || 'admin@gmail.com',
+        password: process.env.SEED_ADMIN_PASSWORD || 'admin@123',
+      });
     expect(adminLogin.status).toBe(200);
     const adminToken = adminLogin.body.data.accessToken as string;
 

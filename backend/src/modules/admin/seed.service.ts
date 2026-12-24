@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { MatchStatus, PlayerRole, Prisma, PrismaClient } from '@prisma/client';
+import { MatchStatus, PlayerRole, Prisma, PrismaClient, UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { DEFAULT_SCORING_RULES_V1 } from '../scoring/scoring.calculator.js';
 
@@ -12,6 +12,12 @@ export interface SeedDemoResult {
   matchesCreated: number;
   playersCreated: number;
   contestsCreated: number;
+  message: string;
+}
+
+export interface StartupSeedResult {
+  seeded: boolean;
+  reason: 'seeded' | 'already_seeded' | 'database_not_empty';
   message: string;
 }
 
@@ -63,17 +69,55 @@ export async function ensureDefaultScoringRules(client: DbClient = prisma): Prom
   });
 }
 
+/** Ensure an admin account exists; reuse an existing admin when auto-seeding on startup. */
+export async function ensureSeedAdmin(options?: {
+  email?: string;
+  password?: string;
+  reuseExistingAdmin?: boolean;
+  client?: DbClient;
+}): Promise<{ id: string; email: string }> {
+  const db = options?.client ?? prisma;
+  if (options?.reuseExistingAdmin) {
+    const existingAdmin = await db.user.findFirst({
+      where: { role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] } },
+      select: { id: true, email: true },
+    });
+    if (existingAdmin) {
+      return existingAdmin;
+    }
+  }
+
+  const adminEmail = (options?.email || process.env.SEED_ADMIN_EMAIL || 'admin@gmail.com').trim().toLowerCase();
+  const adminPassword = options?.password || process.env.SEED_ADMIN_PASSWORD || 'admin@123';
+  const adminPasswordHash = await bcrypt.hash(adminPassword, 10);
+
+  return db.user.upsert({
+    where: { email: adminEmail },
+    update: {},
+    create: {
+      name: 'PitchXI Admin',
+      email: adminEmail,
+      passwordHash: adminPasswordHash,
+      role: 'ADMIN',
+      virtualPoints: 5000,
+    },
+    select: { id: true, email: true },
+  });
+}
+
 export async function seedDemoData(options?: {
   adminUserId?: string;
   demoPassword?: string;
+  client?: DbClient;
 }): Promise<SeedDemoResult> {
-  await ensureDefaultScoringRules(prisma);
+  const db = options?.client ?? prisma;
+  await ensureDefaultScoringRules(db);
 
   const demoSecret = options?.demoPassword || process.env.SEED_DEMO_PASSWORD || crypto.randomBytes(18).toString('hex');
   const demoPasswordHash = await bcrypt.hash(demoSecret, 10);
 
   const [demoUser, rivalUser] = await Promise.all([
-    prisma.user.upsert({
+    db.user.upsert({
       where: { email: 'demo@pitchxi.app' },
       update: {},
       create: {
@@ -84,7 +128,7 @@ export async function seedDemoData(options?: {
         virtualPoints: 1250,
       },
     }),
-    prisma.user.upsert({
+    db.user.upsert({
       where: { email: 'ananya@pitchxi.app' },
       update: {},
       create: {
@@ -97,7 +141,7 @@ export async function seedDemoData(options?: {
     }),
   ]);
 
-  const existingMatch = await prisma.match.findFirst({ where: { teamACode: 'IND', teamBCode: 'AUS' } });
+  const existingMatch = await db.match.findFirst({ where: { teamACode: 'IND', teamBCode: 'AUS' } });
   if (existingMatch) {
     return {
       seeded: false,
@@ -110,7 +154,7 @@ export async function seedDemoData(options?: {
   }
 
   const now = Date.now();
-  const m1 = await prisma.match.create({
+  const m1 = await db.match.create({
     data: {
       title: '1st T20I · Border-Gavaskar T20 Series',
       teamAName: 'India',
@@ -125,7 +169,7 @@ export async function seedDemoData(options?: {
     },
   });
 
-  await prisma.match.createMany({
+  await db.match.createMany({
     data: [
       {
         title: 'Match 14 · Premier T20 League',
@@ -155,10 +199,10 @@ export async function seedDemoData(options?: {
   });
 
   const createdPlayers = await Promise.all(
-    DEMO_SQUAD_IND_AUS.map((p) => prisma.player.create({ data: { ...p, matchId: m1.id } }))
+    DEMO_SQUAD_IND_AUS.map((p) => db.player.create({ data: { ...p, matchId: m1.id } }))
   );
 
-  const c1 = await prisma.contest.create({
+  const c1 = await db.contest.create({
     data: {
       matchId: m1.id,
       name: 'Grand Virtual Arena',
@@ -170,7 +214,7 @@ export async function seedDemoData(options?: {
     },
   });
 
-  await prisma.contest.create({
+  await db.contest.create({
     data: {
       matchId: m1.id,
       name: 'Practice Friendly XI',
@@ -183,7 +227,7 @@ export async function seedDemoData(options?: {
   });
 
   const demoXiIds = [0, 1, 2, 3, 5, 7, 8, 9, 12, 13, 15].map((idx) => createdPlayers[idx].id);
-  const demoTeam = await prisma.fantasyTeam.create({
+  const demoTeam = await db.fantasyTeam.create({
     data: {
       userId: demoUser.id,
       matchId: m1.id,
@@ -195,7 +239,7 @@ export async function seedDemoData(options?: {
   });
 
   const rivalXiIds = [0, 1, 2, 5, 6, 7, 9, 11, 12, 13, 14].map((idx) => createdPlayers[idx].id);
-  const rivalTeam = await prisma.fantasyTeam.create({
+  const rivalTeam = await db.fantasyTeam.create({
     data: {
       userId: rivalUser.id,
       matchId: m1.id,
@@ -206,7 +250,7 @@ export async function seedDemoData(options?: {
     },
   });
 
-  await prisma.contestParticipant.createMany({
+  await db.contestParticipant.createMany({
     data: [
       { contestId: c1.id, userId: demoUser.id, fantasyTeamId: demoTeam.id, points: 0 },
       { contestId: c1.id, userId: rivalUser.id, fantasyTeamId: rivalTeam.id, points: 0 },
@@ -214,7 +258,7 @@ export async function seedDemoData(options?: {
   });
 
   if (options?.adminUserId) {
-    await prisma.adminAuditLog.create({
+    await db.adminAuditLog.create({
       data: {
         adminUserId: options.adminUserId,
         action: 'SEED_DATABASE',
@@ -231,4 +275,71 @@ export async function seedDemoData(options?: {
     contestsCreated: 2,
     message: `Seeded 3 matches, ${createdPlayers.length} players, and 2 virtual contests.`,
   };
+}
+
+async function getStartupSeedSkipReason(
+  client: DbClient
+): Promise<'already_seeded' | 'database_not_empty' | null> {
+  const [seedLog, matchCount, contestCount] = await Promise.all([
+    client.adminAuditLog.findFirst({
+      where: { action: 'SEED_DATABASE' },
+      select: { id: true },
+    }),
+    client.match.count(),
+    client.contest.count(),
+  ]);
+
+  // Checking both the audit marker and fixture tables prevents re-seeding even if demo rows are deleted later.
+  if (seedLog) return 'already_seeded';
+  if (matchCount > 0 || contestCount > 0) return 'database_not_empty';
+  return null;
+}
+
+/**
+ * Seeds initial demo data automatically on server startup only when the database
+ * has never been seeded and contains no matches or contests.
+ */
+export async function ensureDatabaseSeededOnce(rootClient: PrismaClient = prisma): Promise<StartupSeedResult> {
+  const skipReason = await getStartupSeedSkipReason(rootClient);
+  if (skipReason) {
+    return {
+      seeded: false,
+      reason: skipReason,
+      message: 'Database already seeded or populated; skipped startup auto-seed.',
+    };
+  }
+
+  return rootClient.$transaction(
+    async (tx) => {
+      // Serialize concurrent cold-start instances so initial seed runs at most once.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(7482026)`;
+
+      const lockedSkipReason = await getStartupSeedSkipReason(tx);
+      if (lockedSkipReason) {
+        return {
+          seeded: false,
+          reason: lockedSkipReason,
+          message: 'Database already seeded or populated; skipped startup auto-seed.',
+        };
+      }
+
+      const admin = await ensureSeedAdmin({
+        client: tx,
+        reuseExistingAdmin: true,
+      });
+
+      const result = await seedDemoData({
+        adminUserId: admin.id,
+        demoPassword: process.env.SEED_DEMO_PASSWORD,
+        client: tx,
+      });
+
+      return {
+        seeded: result.seeded,
+        reason: result.seeded ? 'seeded' : 'already_seeded',
+        message: result.message,
+      };
+    },
+    { maxWait: 10000, timeout: 30000 }
+  );
 }

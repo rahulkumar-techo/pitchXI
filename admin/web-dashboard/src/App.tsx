@@ -220,7 +220,7 @@ export default function App() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@pitchxi.app"
+              placeholder="admin@gmail.com"
               autoComplete="email"
               required
             />

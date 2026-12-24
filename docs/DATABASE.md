@@ -136,4 +136,4 @@ Use an appropriate isolation strategy or row-level locking to prevent two simult
 - Commit Prisma migrations to source control.
 - Never edit a migration already applied to shared/production environments.
 - Back up production before destructive schema changes.
-- Use seed scripts for repeatable demo data.
+- Use idempotent seed scripts (`AUTO_SEED_ON_EMPTY` one-time Render startup seed, `npm run seed`, `npm run seed:neon -- "<neon_url>"`, or `POST /api/v1/admin/seed` in the admin dashboard) for repeatable demo data. Startup auto-seed records a `SEED_DATABASE` marker in `AdminAuditLog` so subsequent deployments never re-seed.

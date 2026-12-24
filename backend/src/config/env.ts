@@ -14,6 +14,10 @@ const envSchema = z.object({
   REFRESH_TOKEN_TTL: z.string().default('7d'),
   CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:5173'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  AUTO_SEED_ON_EMPTY: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((val) => val === 'true'),
   IMAGEKIT_PUBLIC_KEY: z.string().optional().default(''),
   IMAGEKIT_PRIVATE_KEY: z.string().optional().default(''),
   IMAGEKIT_URL_ENDPOINT: z.string().optional().default(''),

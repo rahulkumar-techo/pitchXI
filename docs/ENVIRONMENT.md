@@ -19,6 +19,7 @@ REFRESH_TOKEN_TTL=7d
 CORS_ORIGINS=http://localhost:3000,http://localhost:5173
 
 LOG_LEVEL=debug
+AUTO_SEED_ON_EMPTY=true
 ```
 
 ## Flutter configuration
