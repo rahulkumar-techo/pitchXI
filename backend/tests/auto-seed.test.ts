@@ -55,7 +55,7 @@ describe('ensureDatabaseSeededOnce', () => {
 
   it('re-checks under transaction lock before inserting any seed records', async () => {
     const txClient = {
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
       adminAuditLog: {
         findFirst: vi.fn().mockResolvedValue({ id: 'log-race' }),
       },
@@ -71,7 +71,7 @@ describe('ensureDatabaseSeededOnce', () => {
 
     const result = await ensureDatabaseSeededOnce(rootClient);
 
-    expect(txClient.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(txClient.$executeRaw).toHaveBeenCalledTimes(1);
     expect(result.seeded).toBe(false);
     expect(result.reason).toBe('already_seeded');
   });
@@ -80,7 +80,7 @@ describe('ensureDatabaseSeededOnce', () => {
     let playerCounter = 0;
     const auditCreates: unknown[] = [];
     const txClient = {
-      $queryRaw: vi.fn().mockResolvedValue([]),
+      $executeRaw: vi.fn().mockResolvedValue(1),
       adminAuditLog: {
         findFirst: vi.fn().mockResolvedValue(null),
         create: vi.fn(async (arg: unknown) => {

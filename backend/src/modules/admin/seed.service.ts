@@ -311,8 +311,8 @@ export async function ensureDatabaseSeededOnce(rootClient: PrismaClient = prisma
 
   return rootClient.$transaction(
     async (tx) => {
-      // Serialize concurrent cold-start instances so initial seed runs at most once.
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(7482026)`;
+      // Serialize concurrent cold-start instances; $executeRaw avoids Prisma deserializing PostgreSQL void.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(7482026)`;
 
       const lockedSkipReason = await getStartupSeedSkipReason(tx);
       if (lockedSkipReason) {
