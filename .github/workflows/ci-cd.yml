@@ -1,4 +1,4 @@
-name: PitchXI CI/CD
+name: PitchXI Mobile CI/CD
 
 on:
   push:
@@ -24,90 +24,6 @@ permissions:
   contents: write
 
 jobs:
-  # ============================================================
-  # 1. CI Quality Gates (run on PRs and pushes to test & main)
-  # ============================================================
-  backend-ci:
-    name: Backend CI (Lint, Build & Postgres E2E)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: fantasy_app
-          POSTGRES_USER: fantasy_user
-          POSTGRES_PASSWORD: ci_postgres_password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U fantasy_user -d fantasy_app"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-    env:
-      NODE_ENV: test
-      PORT: 3000
-      API_PREFIX: /api/v1
-      DATABASE_URL: postgresql://fantasy_user:ci_postgres_password@127.0.0.1:5432/fantasy_app?schema=public
-      JWT_ACCESS_SECRET: ci_access_secret_key_min_32_characters_2026
-      JWT_REFRESH_SECRET: ci_refresh_secret_key_min_32_characters_2026
-      ACCESS_TOKEN_TTL: 15m
-      REFRESH_TOKEN_TTL: 7d
-      CORS_ORIGINS: http://localhost:5173
-      LOG_LEVEL: warn
-      GOOGLE_CLIENT_ID: ci-test-client.apps.googleusercontent.com
-      IMAGEKIT_PUBLIC_KEY: ci_test_imagekit_public_key
-      IMAGEKIT_PRIVATE_KEY: ci_test_imagekit_private_key
-      IMAGEKIT_URL_ENDPOINT: https://ik.imagekit.io/ci_test_pitchxi
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: backend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build & Typecheck
-        run: |
-          npm run build
-          npm run lint
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Apply migrations, seed, and run API integration tests
-        run: |
-          npx prisma migrate deploy
-          npx tsx prisma/seed.ts
-          npm run test:integration
-
-  admin-ci:
-    name: Admin Dashboard CI
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: admin/web-dashboard
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: admin/web-dashboard/package-lock.json
-
-      - name: Install & Build Admin Dashboard
-        run: |
-          npm ci
-          npm run build
-
   mobile-ci:
     name: Flutter Analyze & Widget Tests
     runs-on: ubuntu-latest
@@ -125,7 +41,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.50.4'
-          channel: 'stable'
+          channel: stable
           cache: true
 
       - name: Fetch Flutter dependencies
@@ -137,76 +53,6 @@ jobs:
       - name: Widget tests
         run: flutter test --no-pub
 
-  # ============================================================
-  # 2. Backend Deployment -> Render (on push to test or main)
-  # ============================================================
-  deploy-render:
-    name: Deploy Backend to Render (${{ github.ref_name == 'main' && 'production' || 'test' }})
-    needs: [backend-ci]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'main' || github.ref_name == 'test')
-    runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'test' }}
-    steps:
-      - name: Trigger Render Deploy Hook
-        env:
-          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-          TARGET_ENV: ${{ github.ref_name == 'main' && 'production' || 'test' }}
-        run: |
-          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
-            echo "::warning::RENDER_DEPLOY_HOOK_URL is not set in GitHub Environment '$TARGET_ENV'. Add it in Repo Settings -> Environments -> $TARGET_ENV to trigger automatic Render deploys."
-            exit 0
-          fi
-          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"
-          echo ""
-          echo "Triggered Render deploy for '$TARGET_ENV'."
-
-  # ============================================================
-  # 3. Admin Dashboard Deployment -> Vercel (on push to test or main)
-  # ============================================================
-  deploy-admin-vercel:
-    name: Deploy Admin to Vercel (${{ github.ref_name == 'main' && 'production' || 'test' }})
-    needs: [admin-ci, deploy-render]
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'main' || github.ref_name == 'test')
-    runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'test' }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-
-      - name: Deploy Admin Dashboard to Vercel
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
-          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || secrets.VITE_API_BASE_URL || vars.API_BASE_URL || secrets.API_BASE_URL }}
-          IS_PROD: ${{ github.ref_name == 'main' && 'true' || 'false' }}
-        run: |
-          if [ -n "$VERCEL_DEPLOY_HOOK_URL" ]; then
-            curl -fsS -X POST "$VERCEL_DEPLOY_HOOK_URL"
-          elif [ -n "$VERCEL_TOKEN" ] && [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ]; then
-            if [ -n "$VITE_API_BASE_URL" ]; then
-              printf 'VITE_API_BASE_URL=%s\n' "$VITE_API_BASE_URL" >> admin/web-dashboard/.env.production.local
-            fi
-            if [ "$IS_PROD" = "true" ]; then
-              npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
-              npx --yes vercel@latest build --prod --token="$VERCEL_TOKEN"
-              npx --yes vercel@latest deploy --prebuilt --prod --token="$VERCEL_TOKEN"
-            else
-              npx --yes vercel@latest pull --yes --environment=preview --token="$VERCEL_TOKEN"
-              npx --yes vercel@latest build --token="$VERCEL_TOKEN"
-              npx --yes vercel@latest deploy --prebuilt --token="$VERCEL_TOKEN"
-            fi
-          else
-            echo "::notice::VERCEL_DEPLOY_HOOK_URL / VERCEL_TOKEN not configured. Skipping CLI deploy (Vercel Git integration will deploy automatically if connected)."
-          fi
-
-  # ============================================================
-  # 4. Android Build -> APK (test) & Signed APK + AAB (main)
-  # ============================================================
   build-android:
     name: Build Android (${{ github.ref_name == 'main' && 'Production APK + AAB' || 'Test APK' }})
     needs: [mobile-ci]
@@ -264,7 +110,7 @@ jobs:
           if [ -n "$API_BASE_URL" ]; then
             DART_DEFINES+=("--dart-define=API_BASE_URL=$API_BASE_URL")
           else
-            echo "::warning::API_BASE_URL is not configured for environment '${{ github.ref_name }}'. Set vars.API_BASE_URL to your Render API URL."
+            echo "::warning::API_BASE_URL is not configured for environment '${{ github.ref_name }}'. Set vars/secrets API_BASE_URL to your Render API URL."
           fi
           if [ -n "$GOOGLE_SERVER_CLIENT_ID" ]; then
             DART_DEFINES+=("--dart-define=GOOGLE_SERVER_CLIENT_ID=$GOOGLE_SERVER_CLIENT_ID")
@@ -292,9 +138,6 @@ jobs:
           path: mobile/flutter_app/dist-artifacts/*
           retention-days: 30
 
-  # ============================================================
-  # 5. iOS Build -> IPA (test unsigned/ad-hoc & main production)
-  # ============================================================
   build-ios:
     name: Build iOS (${{ github.ref_name == 'main' && 'Production IPA' || 'Test IPA' }})
     needs: [mobile-ci]
@@ -423,19 +266,14 @@ jobs:
           path: mobile/flutter_app/dist-artifacts/*.ipa
           retention-days: 30
 
-  # ============================================================
-  # 6. Production Release on GitHub (only on main push)
-  # ============================================================
   release-production:
     name: Publish Production GitHub Release
-    needs: [build-android, build-ios, deploy-render, deploy-admin-vercel]
+    needs: [build-android, build-ios]
     if: |
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && github.ref_name == 'main'
       && !cancelled()
       && needs.build-android.result == 'success'
-      && needs.deploy-render.result == 'success'
-      && needs.deploy-admin-vercel.result == 'success'
       && (needs.build-ios.result == 'success' || needs.build-ios.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
