@@ -58,7 +58,7 @@ jobs:
     needs: [mobile-ci]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'main' || github.ref_name == 'test')
     runs-on: ubuntu-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'test' }}
+    environment: pitchXI
     defaults:
       run:
         working-directory: mobile/flutter_app
@@ -110,7 +110,7 @@ jobs:
           if [ -n "$API_BASE_URL" ]; then
             DART_DEFINES+=("--dart-define=API_BASE_URL=$API_BASE_URL")
           else
-            echo "::warning::API_BASE_URL is not configured for environment '${{ github.ref_name }}'. Set vars/secrets API_BASE_URL to your Render API URL."
+            echo "::warning::API_BASE_URL is not configured for GitHub Environment 'pitchXI'. Set vars/secrets API_BASE_URL to your Render API URL."
           fi
           if [ -n "$GOOGLE_SERVER_CLIENT_ID" ]; then
             DART_DEFINES+=("--dart-define=GOOGLE_SERVER_CLIENT_ID=$GOOGLE_SERVER_CLIENT_ID")
@@ -143,7 +143,7 @@ jobs:
     needs: [mobile-ci]
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'main' || github.ref_name == 'test') && inputs.skip_ios != true
     runs-on: macos-latest
-    environment: ${{ github.ref_name == 'main' && 'production' || 'test' }}
+    environment: pitchXI
     defaults:
       run:
         working-directory: mobile/flutter_app
