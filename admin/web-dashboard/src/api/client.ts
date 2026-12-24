@@ -1,4 +1,5 @@
-const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '/api/v1';
+const configuredBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+const BASE_URL = (configuredBaseUrl || '/api/v1').replace(/\/+$/, '');
 
 export interface ApiEnvelope<T> {
   success: boolean;

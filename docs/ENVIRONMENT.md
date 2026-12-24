@@ -32,6 +32,16 @@ flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000/api/v1
 
 For a physical device, use the host machine's LAN address. For production, use an HTTPS domain.
 
+## Admin Web Dashboard (`admin/web-dashboard/.env.example`)
+
+Create `admin/web-dashboard/.env` locally (gitignored) and set `VITE_API_BASE_URL` in Vercel Environment Variables for production builds:
+
+```dotenv
+VITE_API_BASE_URL=https://pitchxi.onrender.com/api/v1
+```
+
+For local backend development, set `VITE_API_BASE_URL=http://localhost:3000/api/v1` (or omit it to use Vite's `/api` dev proxy).
+
 ## Secret handling
 
 - Generate secrets with a cryptographically secure random generator.
